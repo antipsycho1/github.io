@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 기반 발전소 원수 설계 기준 분석기 (v6)</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    
+    <script src="https://cdn.jsdelivr.net/npm/vega@5"></script>
+    <script src="https://cdn.jsdelivr.net/npm/vega-lite@5"></script>
+    <script src="https://cdn.jsdelivr.net/npm/vega-embed@6"></script>
+
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; margin: 0; padding: 20px; background-color: #f8f9fa; color: #212529; line-height: 1.6; }
+        .container { max-width: 1000px; margin: 20px auto; background-color: #ffffff; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); overflow: hidden; }
+        
+        /* 헤더 스타일 (흰색) */
+        header { 
+            background-color: #ffffff; 
+            color: #212529; 
+            padding: 15px 30px;
+            text-align: center; 
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            border-bottom: 1px solid #dee2e6;
+        }
+        header h1 { 
+            margin: 0; 
+            font-size: 26px; 
+            flex-grow: 1; 
+        }
+        header .logo {
+            position: absolute;
+            left: 30px;
+            height: 50px; 
+            width: auto;
+            max-width: 210px;
+        }
+
+        section { padding: 30px; border-bottom: 1px solid #dee2e6; }
+        section:last-child { border-bottom: none; }
+        
+        /* (3) 제목 검은색으로, 마진 0 */
+        h2 { 
+            font-size: 22px; 
+            color: #000000; 
+            border-bottom: 2px solid #007bff; 
+            padding-bottom: 8px; 
+            margin: 0; 
+        }
+        h3 { font-size: 18px; color: #000000; margin-top: 25px; margin-bottom: 10px; }
+
+        /* (1) 파일 업로드 상세 정보 */
+        #file-info {
+            text-align: left;
+            font-size: 14px;
+            color: #333;
+            font-weight: normal;
+            margin-top: 15px;
+            background-color: #f8f9fa;
+            border: 1px solid #e9ecef;
+            padding: 15px;
+            border-radius: 5px;
+            line-height: 1.8;
+        }
+        #file-info strong { color: #28a745; }
+        #file-info .error { color: #dc3545; font-weight: bold; }
+        
+        #drop-zone { border: 2px dashed #007bff; border-radius: 8px; padding: 40px; text-align: center; background-color: #f8f9fa; color: #6c757d; font-size: 18px; cursor: pointer; transition: background-color 0.2s; }
+        #drop-zone:hover { background-color: #e9ecef; }
+        #drop-zone strong { color: #007bff; }
+        #loading-spinner { display: none; text-align: center; padding: 20px; }
+
+        /* (3) 2번 섹션 헤더 (제목 + 버튼) */
+        .section-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px; /* 제목과 그리드 사이 간격 */
+        }
+        
+        #controls-section { background-color: #fdfdfd; }
+        .control-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; } /* (2) Y축 추가로 3열로 변경 */
+        .control-group { background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 5px; padding: 20px; }
+        .control-group label { font-weight: 600; display: block; margin-bottom: 10px; }
+        .control-group input[type="number"] { width: 80px; padding: 8px; border: 1px solid #ced4da; border-radius: 4px; }
+        .control-group span { margin: 0 10px; }
+        
+        /* (3) 버튼 작게, 위치 변경 (flex item) */
+        #run-button {
+            background-color: #28a745; 
+            color: white; 
+            font-size: 14px; /* 작게 */
+            font-weight: bold; 
+            padding: 8px 16px; /* 작게 */
+            border: none; 
+            border-radius: 5px; 
+            cursor: pointer; 
+            transition: background-color 0.2s;
+            white-space: nowrap; /* 줄바꿈 방지 */
+        }
+        #run-button:hover { background-color: #218838; }
+
+        /* 3. 결과 */
+        #results-section { display: none; }
+        .table-responsive { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; margin-bottom: 30px; }
+        th, td { border: 1px solid #ddd; padding: 10px; text-align: left; white-space: nowrap; }
+        th { background-color: #f9f9f9; font-weight: 600; font-size: 14px; }
+        td { font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace; font-size: 14px; }
+        
+        #results-table-optimal td:nth-child(2) {
+            font-weight: bold;
+            color: #dc3545; /* 빨간색 강조 */
+            font-size: 16px;
+        }
+
+        #vis { width: 100%; margin-top: 20px; border: 1px solid #ddd; border-radius: 5px; }
+        .notes { background-color: #fffbef; border: 1px solid #ffeeba; border-radius: 5px; padding: 20px; margin-top: 20px; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <header>
+            <img src="kepco_logo.png" alt="회사 로고" class="logo">
+            <h1>AI 기반 발전소 원수 수질 분석기</h1>
+        </header>
+
+        <section id="upload-section">
+            <h2>1. 수질 측정자료 업로드</h2>
+            <div id="drop-zone">
+                <p>엑셀(.xlsx) 또는 .csv 파일을 이곳에 드래그 앤 드롭 하세요<br>또는 <strong>클릭하여 파일 선택하기</strong></p>
+            </div>
+            <input type="file" id="file-input" style="display: none;" accept=".csv, text/csv, .xlsx, .xls, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel">
+            <div id="file-info"></div>
+            <div id="loading-spinner">
+                <p>파일을 로드하고 처리하는 중입니다... (데이터가 많아 몇 초 정도 걸릴 수 있습니다)</p>
+            </div>
+        </section>
+
+        <section id="controls-section" style="display:none;">
+            <div class="section-header">
+                <h2>2. 분석 조건 설정</h2>
+                <button id="run-button">민감도 분석</button>
+            </div>
+            
+            <div class="control-grid">
+                
+                <div class="control-group">
+                    <label for="month-start">우기 (Rainy Season) 설정</label>
+                    <input type="number" id="month-start" value="6" min="1" max="12">
+                    <span>월 부터</span>
+                    <input type="number" id="month-end" value="9" min="1" max="12">
+                    <span>월 까지</span>
+                </div>
+                
+                <div class="control-group">
+                    <label for="y-axis-min">그래프 Y축 범위 (Y-Axis)</label>
+                    <input type="number" id="y-axis-min" value="0" min="0">
+                    <span>~</span>
+                    <input type="number" id="y-axis-max" value="500" min="10">
+                </div>
+
+                <div class="control-group">
+                    <label>기본 노이즈 (Base Noise)</label>
+                    <input type="number" value="0" disabled>
+                    <span>NTU 이하</span>
+                </div>
+
+                <div class="control-group">
+                    <label for="case1-min">NOISE CASE 1 (제외)</label>
+                    <input type="number" id="case1-min" placeholder="예: 0">
+                    <span>~</span>
+                    <input type="number" id="case1-max" placeholder="예: 9.72">
+                </div>
+
+                <div class="control-group">
+                    <label for="case2-min">NOISE CASE 2 (제외)</label>
+                    <input type="number" id="case2-min" placeholder="예: 100">
+                    <span>~</span>
+                    <input type="number" id="case2-max" placeholder="예: 9999">
+                </div>
+                
+            </div>
+        </section>
+
+        <section id="results-section" style="display:none;">
+            <h2>3. 민감도 분석 결과</h2>
+
+            <h3>3.1. 전체 자료 기준 (Full Data)</h3>
+            <p>'전체 기간(1~12월)'의 데이터를 기준으로 각 노이즈 케이스를 적용한 결과입니다.</p>
+            <div class="table-responsive">
+                <table id="results-table-all">
+                    <thead>
+                        <tr>
+                            <th>분석 모델 (Noise Case)</th>
+                            <th>데이터 수</th>
+                            <th>평균 (Mean)</th>
+                            <th>표준편차 (Std)</th>
+                            <th>AI 95%</th>
+                            <th>2-Sigma</th>
+                            <th>3-Sigma</th>
+                        </tr>
+                    </thead>
+                    <tbody id="results-tbody-all"></tbody>
+                </table>
+            </div>
+
+            <h3>3.2. 우기 자료 기준 (Rainy Season Data)</h3>
+            <p>설정한 '우기 기간'의 데이터만 필터링하여 각 노이즈 케이스를 적용한 결과입니다.</p>
+            <div class="table-responsive">
+                <table id="results-table-rainy">
+                    <thead>
+                        <tr>
+                            <th>분석 모델 (Noise Case)</th>
+                            <th>데이터 수</th>
+                            <th>평균 (Mean)</th>
+                            <th>표준편차 (Std)</th>
+                            <th>AI 95%</th>
+                            <th>2-Sigma</th>
+                            <th>3-Sigma</th>
+                        </tr>
+                    </thead>
+                    <tbody id="results-tbody-rainy"></tbody>
+                </table>
+            </div>
+
+            <h3>3.3. AI 추천 수질 기준</h3>
+            <p>'우기' 기간의 AI 95% 값을 '최적 설계 기준'으로 추천합니다.</p>
+            <div class="table-responsive">
+                <table id="results-table-optimal">
+                    <thead>
+                        <tr>
+                            <th>분석 모델 (Noise Case)</th>
+                            <th>최적 설계 기준 (우기 AI 95%)</th>
+                            <th>데이터 수</th>
+                        </tr>
+                    </thead>
+                    <tbody id="results-tbody-optimal">
+                    </tbody>
+                </table>
+            </div>
+
+            <h2>4. 분석 그래프</h2>
+            <p>
+                'Baseline' (0 NTU 이하만 제거) 상태의 통계 기준선입니다. 
+                <br>
+                <span style="color:red;">■</span> <strong>AI 95%</strong> (실선: 전체, 점선: 우기) | 
+                <span style="color:green;">■</span> <strong>2-Sigma</strong> (실선: 전체, 점선: 우기) | 
+                <span style="color:blue;">■</span> <strong>3-Sigma</strong> (실선: 전체, 점선: 우기)
+            </p>
+            <div id="vis"></div>
+
+            <h2>5. 분석 노트</h2>
+            <div class="notes" id="notes-content">
+            </div>
+        </section>
+    </div>
+
+    <script>
+        // --- 전역 변수 ---
+        let GLOBAL_DATA = []; // 파싱된 전체 데이터를 저장
+
+        // --- 1. 파일 업로드 처리 ---
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const fileInfo = document.getElementById('file-info');
+        const loadingSpinner = document.getElementById('loading-spinner');
+        const controlsSection = document.getElementById('controls-section');
+        const runButton = document.getElementById('run-button');
+        const resultsSection = document.getElementById('results-section');
+
+        dropZone.addEventListener('click', () => fileInput.click());
+        dropZone.addEventListener('dragover', (e) => e.preventDefault());
+        dropZone.addEventListener('dragleave', (e) => e.preventDefault());
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            const files = e.dataTransfer.files;
+            if (files.length > 0) handleFile(files[0]);
+        });
+        fileInput.addEventListener('change', () => {
+            if (fileInput.files.length > 0) handleFile(fileInput.files[0]);
+        });
+
+        // SheetJS를 사용하는 파일 핸들러 (Excel/CSV 모두 처리)
+        function handleFile(file) {
+            fileInfo.innerHTML = `[${file.name}] 파일을 선택했습니다.`;
+            loadingSpinner.style.display = 'block';
+            dropZone.style.display = 'none';
+
+            const reader = new FileReader();
+            reader.readAsArrayBuffer(file);
+
+            reader.onload = (e) => {
+                try {
+                    const data = e.target.result;
+                    const workbook = XLSX.read(data, { type: 'array', cellDates: true }); 
+                    const firstSheetName = workbook.SheetNames[0];
+                    const worksheet = workbook.Sheets[firstSheetName];
+                    const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+                    
+                    processData(jsonData, file.name); // (1) processData로 파일 이름 전달
+                    loadingSpinner.style.display = 'none';
+                    controlsSection.style.display = 'block';
+
+                } catch (err) {
+                    console.error(err);
+                    fileInfo.innerHTML = `<span class="error">파일 처리 오류: ${err.message}. 엑셀 첫 번째 시트에 'Date', 'NTU' 열이 있는지 확인하세요.</span>`;
+                    loadingSpinner.style.display = 'none';
+                    dropZone.style.display = 'block';
+                }
+            };
+
+            reader.onerror = (err) => {
+                console.error(err);
+                fileInfo.innerHTML = `<span class="error">파일 읽기 오류: ${err.message}</span>`;
+                loadingSpinner.style.display = 'none';
+                dropZone.style.display = 'block';
+            };
+        }
+
+        // --- 2. 데이터 전처리 (1) 상세 현황 표시 ---
+        function processData(data, fileName) {
+            let totalRows = data.length;
+            let invalidRowDetails = { missingData: 0, invalidDate: 0, invalidNtu: 0 };
+            
+            GLOBAL_DATA = data.map(row => {
+                if (row.Date === undefined || row.NTU === undefined) {
+                    invalidRowDetails.missingData++;
+                    return null;
+                }
+                const ntu = parseFloat(row.NTU);
+                const date = new Date(row.Date); 
+                
+                if (date == "Invalid Date") {
+                    invalidRowDetails.invalidDate++;
+                    return null;
+                }
+                if (isNaN(ntu)) {
+                    invalidRowDetails.invalidNtu++;
+                    return null;
+                }
+                
+                return { date: date, month: date.getMonth() + 1, ntu: ntu };
+            }).filter(d => d !== null); 
+            
+            let validRows = GLOBAL_DATA.length;
+            let invalidRows = totalRows - validRows;
+
+            if (validRows === 0) {
+                 fileInfo.innerHTML = `<span class="error">파일 처리 오류: 'Date'와 'NTU' 열을 찾지 못했거나 유효한 데이터가 없습니다.</span>`;
+                 return;
+            }
+            
+            // (1) 상세 정보 HTML 생성
+            let infoHtml = `
+                파일: <strong>${fileName}</strong><br>
+                총 ${totalRows.toLocaleString()}개 데이터 발견<br>
+                <strong>유효 데이터: ${validRows.toLocaleString()} 개</strong><br>
+                무효 데이터: <span class="error">${invalidRows.toLocaleString()} 개</span><br>
+            `;
+            if (invalidRows > 0) {
+                let reasons = [];
+                if (invalidRowDetails.missingData > 0) reasons.push(`'Date'/'NTU' 열 없음 (${invalidRowDetails.missingData}개)`);
+                if (invalidRowDetails.invalidDate > 0) reasons.push(`날짜 형식 오류 (${invalidRowDetails.invalidDate}개)`);
+                if (invalidRowDetails.invalidNtu > 0) reasons.push(`NTU 숫자 아님 (${invalidRowDetails.invalidNtu}개)`);
+                infoHtml += `<small>(제외 사유: ${reasons.join(', ')})</small>`;
+            }
+            fileInfo.innerHTML = infoHtml;
+        }
+
+        // --- 데이터 필터링 함수 ---
+        function filterData(data, months, noiseMin, noiseMax) {
+            return data.filter(d => {
+                const baseNoise = d.ntu > 0;
+                const inSeason = months.length === 0 || months.includes(d.month);
+                
+                let isNoise = false;
+                if (noiseMax > 0 && noiseMin <= noiseMax) {
+                    isNoise = (d.ntu >= noiseMin && d.ntu <= noiseMax);
+                }
+                
+                return baseNoise && inSeason && !isNoise;
+            });
+        }
+        
+        // --- 통계 계산 함수 ---
+        function getStats(data, label) {
+            const ntuValues = data.map(d => d.ntu).sort((a, b) => a - b);
+            const count = ntuValues.length;
+
+            if (count === 0) {
+                return { label: label, count: 0, mean: NaN, std: NaN, p95: NaN, s2: NaN, s3: NaN };
+            }
+
+            const sum = ntuValues.reduce((a, b) => a + b, 0);
+            const mean = sum / count;
+            const std = Math.sqrt(ntuValues.map(x => Math.pow(x - mean, 2)).reduce((a, b) => a + b, 0) / (count > 1 ? (count - 1) : 1));
+
+            const pos = (count - 1) * 0.95;
+            const base = Math.floor(pos);
+            const rest = pos - base;
+            let p95;
+            if (ntuValues[base + 1] !== undefined) {
+                p95 = ntuValues[base] + rest * (ntuValues[base + 1] - ntuValues[base]);
+            } else {
+                p95 = ntuValues[base];
+            }
+            
+            const s2 = mean + (2 * std);
+            const s3 = mean + (3 * std);
+
+            return { label, count, mean, std, p95, s2, s3 };
+        }
+
+        // --- 테이블 업데이트 함수 ---
+        function updateTable(tbodyId, statsArray) {
+            const tbody = document.getElementById(tbodyId);
+            tbody.innerHTML = ""; 
+            
+            statsArray.forEach(stats => {
+                tbody.innerHTML += `
+                    <tr>
+                        <td>${stats.label}</td>
+                        <td>${stats.count.toLocaleString()} 개</td>
+                        <td>${isNaN(stats.mean) ? '-' : stats.mean.toFixed(4)}</td>
+                        <td>${isNaN(stats.std) ? '-' : stats.std.toFixed(4)}</td>
+                        <td>${isNaN(stats.p95) ? '-' : stats.p95.toFixed(4)}</td>
+                        <td>${isNaN(stats.s2) ? '-' : stats.s2.toFixed(4)}</td>
+                        <td>${isNaN(stats.s3) ? '-' : stats.s3.toFixed(4)}</td>
+                    </tr>
+                `;
+            });
+        }
+
+
+        // --- 3. 분석 로직 (수정됨) ---
+        runButton.addEventListener('click', runAnalysis);
+
+        function runAnalysis() {
+            // 1. 입력값 가져오기
+            const monthStart = parseInt(document.getElementById('month-start').value);
+            const monthEnd = parseInt(document.getElementById('month-end').value);
+            
+            const rainyMonths = [];
+            if (monthStart <= monthEnd) {
+                for (let i = monthStart; i <= monthEnd; i++) rainyMonths.push(i);
+            } else { 
+                for (let i = monthStart; i <= 12; i++) rainyMonths.push(i);
+                for (let i = 1; i <= monthEnd; i++) rainyMonths.push(i);
+            }
+
+            const case1Min = parseFloat(document.getElementById('case1-min').value) || 0;
+            const case1Max = parseFloat(document.getElementById('case1-max').value) || 0;
+            const case2Min = parseFloat(document.getElementById('case2-min').value) || 0;
+            const case2Max = parseFloat(document.getElementById('case2-max').value) || 0;
+            
+            // (2) Y축 범위 읽기
+            const yMin = parseFloat(document.getElementById('y-axis-min').value);
+            const yMax = parseFloat(document.getElementById('y-axis-max').value);
+            let yDomain = [0, 500]; // Default
+            if (!isNaN(yMin) && !isNaN(yMax) && yMax > yMin) {
+                yDomain = [yMin, yMax];
+            }
+
+            // 2. 모든 케이스에 대해 데이터 필터링
+            const dataAllBase = filterData(GLOBAL_DATA, [], 0, 0); // 전체
+            const dataAllCase1 = filterData(GLOBAL_DATA, [], case1Min, case1Max);
+            const dataAllCase2 = filterData(GLOBAL_DATA, [], case2Min, case2Max);
+            
+            const dataRainyBase = filterData(GLOBAL_DATA, rainyMonths, 0, 0); // 우기
+            const dataRainyCase1 = filterData(GLOBAL_DATA, rainyMonths, case1Min, case1Max);
+            const dataRainyCase2 = filterData(GLOBAL_DATA, rainyMonths, case2Min, case2Max);
+            
+            // 3. 통계 계산
+            const statsAllBase = getStats(dataAllBase, "Baseline (0 NTU 이하만 제거)");
+            const statsAllCase1 = getStats(dataAllCase1, `Case 1 (${case1Min}~${case1Max} NTU 제거)`);
+            const statsAllCase2 = getStats(dataAllCase2, `Case 2 (${case2Min}~${case2Max} NTU 제거)`);
+            
+            const statsRainyBase = getStats(dataRainyBase, "Baseline (0 NTU 이하만 제거)");
+            const statsRainyCase1 = getStats(dataRainyCase1, `Case 1 (${case1Min}~${case1Max} NTU 제거)`);
+            const statsRainyCase2 = getStats(dataRainyCase2, `Case 2 (${case2Min}~${case2Max} NTU 제거)`);
+            
+            // 4. 테이블 채우기
+            updateTable('results-tbody-all', [statsAllBase, statsAllCase1, statsAllCase2]);
+            updateTable('results-tbody-rainy', [statsRainyBase, statsRainyCase1, statsRainyCase2]);
+
+            // 5. AI 추천 수질 기준 테이블 채우기
+            const tbodyOptimal = document.getElementById('results-tbody-optimal');
+            tbodyOptimal.innerHTML = `
+                <tr>
+                    <td>${statsRainyBase.label}</td>
+                    <td>${isNaN(statsRainyBase.p95) ? '-' : statsRainyBase.p95.toFixed(4) + ' NTU'}</td>
+                    <td>${statsRainyBase.count.toLocaleString()} 개</td>
+                </tr>
+                <tr>
+                    <td>${statsRainyCase1.label}</td>
+                    <td>${isNaN(statsRainyCase1.p95) ? '-' : statsRainyCase1.p95.toFixed(4) + ' NTU'}</td>
+                    <td>${statsRainyCase1.count.toLocaleString()} 개</td>
+                </tr>
+                <tr>
+                    <td>${statsRainyCase2.label}</td>
+                    <td>${isNaN(statsRainyCase2.p95) ? '-' : statsRainyCase2.p95.toFixed(4) + ' NTU'}</td>
+                    <td>${statsRainyCase2.count.toLocaleString()} 개</td>
+                </tr>
+            `;
+
+            // 6. 노이즈 설명 채우기
+            document.getElementById('notes-content').innerHTML = `
+                <p><strong>우기 기간:</strong> ${rainyMonths.join(', ')}월</p>
+                <p><strong>Case 1:</strong> Baseline + ${case1Min}~${case1Max} NTU 범위의 값을 추가로 제거했습니다.</p>
+                <p><strong>Case 2:</strong> Baseline + ${case2Min}~${case2Max} NTU 범위의 값을 추가로 제거했습니다.</p>
+            `;
+
+            // 7. 그래프 그리기 (2) yDomain 전달
+            drawGraph(dataRainyBase, statsAllBase, statsRainyBase, yDomain);
+
+            // 8. 결과 섹션 표시
+            resultsSection.style.display = 'block';
+        }
+        
+        /**
+         * 4. 그래프 그리기 함수 (2) yDomain 받음
+         */
+        function drawGraph(rainyScatterData, statsAll, statsRainy, yDomain) {
+            
+            const ruleData = [
+                // 전체 (Solid) - 빨강: AI 95, 초록: 2S, 파랑: 3S
+                { "label": `전체 AI 95% (${statsAll.p95.toFixed(2)})`, "value": statsAll.p95, "color": "red", "dash": [0] },
+                { "label": `전체 2-Sigma (${statsAll.s2.toFixed(2)})`, "value": statsAll.s2, "color": "green", "dash": [0] },
+                { "label": `전체 3-Sigma (${statsAll.s3.toFixed(2)})`, "value": statsAll.s3, "color": "blue", "dash": [0] },
+                // 우기 (Dashed)
+                { "label": `우기 AI 95% (${statsRainy.p95.toFixed(2)})`, "value": statsRainy.p95, "color": "red", "dash": [5, 5] },
+                { "label": `우기 2-Sigma (${statsRainy.s2.toFixed(2)})`, "value": statsRainy.s2, "color": "green", "dash": [5, 5] },
+                { "label": `우기 3-Sigma (${statsRainy.s3.toFixed(2)})`, "value": statsRainy.s3, "color": "blue", "dash": [5, 5] }
+            ];
+
+            const chartSpec = {
+                "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+                "width": "container",
+                "height": 400,
+                "layer": [
+                    {
+                        "data": { "values": rainyScatterData },
+                        "mark": { "type": "circle", "color": "grey", "opacity": 0.1, "size": 10 },
+                        "encoding": {
+                            "x": { "field": "date", "type": "temporal", "title": "Date" },
+                            "y": { 
+                                "field": "ntu", 
+                                "type": "quantitative", 
+                                "title": "Turbidity (NTU)",
+                                "scale": { "domain": yDomain, "clamp": true } // (2) Y축 범위 적용, clamp:true (범위 밖 데이터 자르기)
+                            },
+                            "tooltip": [
+                                { "field": "date", "type": "temporal", "format": "%Y-%m-%d %H:%M" },
+                                { "field": "ntu", "type": "quantitative", "format": ".2f" }
+                            ]
+                        }
+                    },
+                    {
+                        "data": { "values": ruleData },
+                        "mark": { "type": "rule", "size": 2 },
+                        "encoding": {
+                            "y": { "field": "value", "type": "quantitative" },
+                            "color": { "field": "color", "type": "nominal", "scale": null },
+                            "strokeDash": { "field": "dash", "type": "nominal", "scale": null },
+                            "tooltip": [
+                                { "field": "label", "type": "nominal" },
+                                { "field": "value", "type": "quantitative", "format": ".2f" }
+                            ]
+                        }
+                    },
+                    {
+                        "data": { "values": ruleData }, // 텍스트는 6개 모두 표시
+                        "mark": { "type": "text", "align": "left", "dx": 5, "dy": -5, "baseline": "bottom" },
+                        "encoding": {
+                            "y": { "field": "value", "type": "quantitative" },
+                            "text": { "field": "label", "type": "nominal" },
+                            "color": { "field": "color", "type": "nominal", "scale": null }
+                        }
+                    }
+                ],
+                "interactive": true 
+            };
+
+            vegaEmbed('#vis', chartSpec, { "actions": true })
+                .catch(console.error);
+        }
+
+    </script>
+
+</body>
+</html>
